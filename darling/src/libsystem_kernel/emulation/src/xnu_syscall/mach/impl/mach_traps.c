@@ -138,7 +138,7 @@ kern_return_t semaphore_wait_trap_impl(
 	int code = dserver_rpc_semaphore_wait(wait_name);
 
 	if (code < 0) {
-		if (code == -LINUX_EINTR) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
 			return KERN_ABORTED;
 		}
 		__simple_printf("semaphore_wait failed (internally): %d\n", code);
@@ -155,7 +155,7 @@ kern_return_t semaphore_wait_signal_trap_impl(
 	int code = dserver_rpc_semaphore_wait_signal(wait_name, signal_name);
 
 	if (code < 0) {
-		if (code == -LINUX_EINTR) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
 			return KERN_ABORTED;
 		}
 		__simple_printf("semaphore_wait_signal failed (internally): %d\n", code);
@@ -173,7 +173,7 @@ kern_return_t semaphore_timedwait_trap_impl(
 	int code = dserver_rpc_semaphore_timedwait(wait_name, sec, nsec);
 
 	if (code < 0) {
-		if (code == -LINUX_EINTR) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
 			return KERN_ABORTED;
 		}
 		__simple_printf("semaphore_timedwait failed (internally): %d\n", code);
@@ -192,7 +192,7 @@ kern_return_t semaphore_timedwait_signal_trap_impl(
 	int code = dserver_rpc_semaphore_timedwait_signal(wait_name, signal_name, sec, nsec);
 
 	if (code < 0) {
-		if (code == -LINUX_EINTR) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
 			return KERN_ABORTED;
 		}
 		__simple_printf("semaphore_timedwait_signal failed (internally): %d\n", code);
