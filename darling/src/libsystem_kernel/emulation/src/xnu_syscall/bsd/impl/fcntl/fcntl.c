@@ -80,6 +80,20 @@ long sys_fcntl_nocancel(int fd, int cmd, long arg)
 	{
 		case F_CHECK_LV:
 			return 0;
+		// Caching and read-ahead hints. Linux has no per-fd equivalent and
+		// macOS treats them as advice, so accept them. Security's code
+		// signing validation sets F_NOCACHE on every binary it hashes and
+		// failed with EINVAL.
+#ifdef F_NOCACHE
+		case F_NOCACHE:
+#endif
+#ifdef F_RDAHEAD
+		case F_RDAHEAD:
+#endif
+#ifdef F_RDADVISE
+		case F_RDADVISE:
+#endif
+			return 0;
 		case F_SETFD:
 			if (arg & ~FD_CLOEXEC)
 				return -EINVAL;

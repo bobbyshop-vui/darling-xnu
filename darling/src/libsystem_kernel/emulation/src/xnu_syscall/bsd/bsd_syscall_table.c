@@ -217,6 +217,15 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/xattr/setattrlistat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/xattr/setxattr.h>
 
+// __mac_syscall(policy, call, arg): Darling loads no MAC policies (AMFI,
+// Sandbox, Quarantine), which is what ENOSYS tells the caller. Answer quietly
+// instead of printing "Unimplemented syscall (381)" every time code signing
+// validation asks AMFI.
+static long sys___mac_syscall_nopolicy(const char* policy, int call, void* arg)
+{
+	return -78 /* ENOSYS */;
+}
+
 void* __bsd_syscall_table[600] = {
 	[0] = sys_syscall,
 	[1] = sys_exit,
@@ -427,6 +436,7 @@ void* __bsd_syscall_table[600] = {
 	[369] = sys_kevent64,
 	[372] = sys_thread_selfid,
 	[374] = sys_kevent_qos,
+	[381] = sys___mac_syscall_nopolicy,
 	[394] = sys_pselect,
 	[395] = sys_pselect_nocancel,
 	[396] = sys_read_nocancel,

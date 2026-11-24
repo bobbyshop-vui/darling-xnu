@@ -7,6 +7,7 @@ extern char* strcpy(char* dst, const char* src);
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/conversion/errno.h>
 #include <darling/emulation/conversion/xattr/getxattr.h>
+#include <darling/emulation/conversion/xattr/xattr_errno.h>
 #include <darling/emulation/linux_premigration/vchroot_expand.h>
 #include <darling/emulation/common/bsdthread/per_thread_wd.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
@@ -32,7 +33,8 @@ long sys_getxattr(const char* path, const char* name, char* value,
 	ret = LINUX_SYSCALL(__NR_getxattr, vc.path, name, value, size);
 
 	if (ret < 0)
-		return errno_linux_to_bsd(ret);
+		return xattr_errno_linux_to_bsd(ret, name);
 
-	return 0;
+	// The attribute's size, like fgetxattr.
+	return ret;
 }

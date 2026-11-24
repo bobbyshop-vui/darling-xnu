@@ -4,6 +4,7 @@
 
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/conversion/errno.h>
+#include <darling/emulation/conversion/xattr/xattr_errno.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
 
 long sys_fgetxattr(int fd, const char* name, char* value,
@@ -17,7 +18,7 @@ long sys_fgetxattr(int fd, const char* name, char* value,
 	ret = LINUX_SYSCALL(__NR_fgetxattr, fd, name, value, size);
 
 	if (ret < 0)
-		return errno_linux_to_bsd(ret);
+		return xattr_errno_linux_to_bsd(ret, name);
 
 	return ret;
 }
