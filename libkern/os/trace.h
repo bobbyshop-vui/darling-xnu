@@ -43,9 +43,7 @@ typedef void *xpc_object_t;
 __BEGIN_DECLS
 
 #ifndef DARLING
-/* DARLING: match <os/trace_base.h> so both headers can be used in one Clang module context. */
-struct mach_header;
-extern struct mach_header __dso_handle;
+extern void *__dso_handle;
 #endif
 
 OS_ALWAYS_INLINE

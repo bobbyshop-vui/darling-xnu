@@ -2,9 +2,9 @@
 #define LINUX_LSTAT_H
 
 struct stat;
-#include <darling/emulation/conversion/stat/types.h>
+struct stat64;
 
 long sys_lstat(const char* path, struct stat* stat);
-long sys_lstat64(const char* path, darling_stat64_t* stat);
+long sys_lstat64(const char* path, struct stat64* stat);
 
 #endif // LINUX_LSTAT_H

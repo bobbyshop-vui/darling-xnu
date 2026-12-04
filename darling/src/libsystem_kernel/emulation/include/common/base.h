@@ -29,14 +29,12 @@ long linux_syscall(long a1, long a2, long a3, long a4, long a5, long a6, int nr)
 
 #ifndef BUILDING_BASE_C
 
-CPP_EXTERN_BEGIN
 VISIBLE
 int __linux_syscall(int nr, ...);
-CPP_EXTERN_END
 
 #endif /* BUILDING_BASE_C */
 
-#if defined(__x86_64__) || defined(__aarch64__)
+#ifdef __x86_64__
 #	define LL_ARG(x) (x)
 #else
 #	define LL_ARG(x) ((union { long long ll; long l[2]; }){ .ll = x }).l[0], \

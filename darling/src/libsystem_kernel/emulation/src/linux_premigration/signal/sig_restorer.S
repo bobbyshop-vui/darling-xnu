@@ -12,11 +12,4 @@ _sig_restorer:
 _sig_restorer:
 	movl $173, %eax
 	int $0x80
-
-#elif defined(__aarch64__)
-
-.p2align 2
-_sig_restorer:
-	mov x8, #139
-	svc #0
 #endif

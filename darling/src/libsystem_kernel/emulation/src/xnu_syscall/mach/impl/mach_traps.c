@@ -1,27 +1,19 @@
 #define ioctl __real_ioctl
 #include <mach/mach_traps.h>
-#include <mach/thread_switch.h>
 #include <mach/vm_statistics.h>
 #include <mach/kern_return.h>
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <errno.h>
-#include <stdbool.h>
-#include <stdint.h>
 #include <mach/mach_init.h>
-#include <mach/vm_page_size.h>
 
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_traps.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/mman/mman.h>
 #include <darling/emulation/linux_premigration/ext/mremap.h>
 #include <darling/emulation/common/simple.h>
 #include <darling/emulation/conversion/duct_errno.h>
-#include <darling/emulation/xnu_syscall/mach/impl/mach_sq.h>
 
 #include <darlingserver/rpc.h>
-#include <darlingserver/rpc-supplement.h>
 
 #define UNIMPLEMENTED_TRAP() { char msg[] = "Called unimplemented Mach trap: "; write(2, msg, sizeof(msg)-1); write(2, __FUNCTION__, sizeof(__FUNCTION__)-1); write(2, "\n", 1); }
 
@@ -67,57 +59,6 @@ mach_msg_return_t mach_msg_trap_impl(
 			msg, 0);
 }
 
-// Out-of-line memory a sender deallocates (MIG's [dealloc] data) is freed here, not by darlingserver: removing it
-// from the server side is a server-to-client call into this thread (an munmap) per buffer, one more round trip for
-// each such message. See DSERVER_MACH_SEND_CLIENT_FREES_OOL in darlingserver's rpc-supplement.h.
-// Test: darling/tests/mach-msg-ool-dealloc.c
-#define OOL_FREE_MAX 16
-struct ool_free_range { uint64_t start, end; };
-
-// the page ranges of the message's out-of-line buffers with `deallocate` set; 0: none, -1: leave them to the server
-// (a layout this does not walk, or too many)
-static int ool_free_collect(const mach_msg_header_t* msg, mach_msg_size_t send_size, struct ool_free_range* out)
-{
-#ifdef __LP64__
-	if (msg == NULL || !(msg->msgh_bits & MACH_MSGH_BITS_COMPLEX))
-		return 0;
-	if (send_size < sizeof(mach_msg_header_t) + sizeof(mach_msg_body_t))
-		return -1;
-	const mach_msg_body_t* body = (const mach_msg_body_t*) (msg + 1);
-	const uint8_t* d = (const uint8_t*) (body + 1);
-	const uint8_t* end = (const uint8_t*) msg + send_size;
-	int n = 0;
-	for (mach_msg_size_t i = 0; i < body->msgh_descriptor_count; i++)
-	{
-		// every descriptor has its type in its 12th byte; a 64-bit task's are 12 (port) or 16 bytes long
-		if (end - d < 12)
-			return -1;
-		const unsigned type = d[11];
-		const size_t size = (type == MACH_MSG_PORT_DESCRIPTOR) ? 12 : 16;
-		if (type > MACH_MSG_GUARDED_PORT_DESCRIPTOR || (size_t) (end - d) < size)
-			return -1;
-		if (type == MACH_MSG_OOL_DESCRIPTOR || type == MACH_MSG_OOL_VOLATILE_DESCRIPTOR)
-		{
-			const mach_msg_ool_descriptor_t* o = (const mach_msg_ool_descriptor_t*) d;
-			if (o->deallocate && o->size != 0)
-			{
-				const uint64_t a = (uint64_t) (uintptr_t) o->address;
-				if (n == OOL_FREE_MAX || a + o->size < a)
-					return -1;
-				// as XNU's vm_map_copyin(src_destroy): the whole pages of the range (the task's map pages: 4K)
-				out[n].start = a & ~4095ull;
-				out[n].end = (a + o->size + 4095) & ~4095ull;
-				n++;
-			}
-		}
-		d += size;
-	}
-	return n;
-#else
-	return 0;
-#endif
-}
-
 mach_msg_return_t mach_msg_overwrite_trap_impl(
 				mach_msg_header_t *msg,
 				mach_msg_option_t option,
@@ -130,37 +71,11 @@ mach_msg_return_t mach_msg_overwrite_trap_impl(
 				mach_msg_size_t rcv_limit)
 {
 	int code;
-	mach_msg_return_t result;
-
-	// simple messages to this task's own ports in shared-queue mode
-	if (mach_sq_msg(msg, option, send_size, rcv_size, rcv_name, timeout, rcv_msg, &result))
-		return result;
 
 retry:
-	{
-		struct ool_free_range ool[OOL_FREE_MAX];
-		int nool = (option & MACH_SEND_MSG) ? ool_free_collect(msg, send_size, ool) : 0;
-
-		code = dserver_rpc_mach_msg_overwrite(msg, nool > 0 ? (option | DSERVER_MACH_SEND_CLIENT_FREES_OOL) : option,
-			send_size, rcv_size, rcv_name, timeout, notify, rcv_msg);
-
-		// copied in (a send's restart only comes after its copyin): XNU has removed the memory by now
-		if (nool > 0 && ((code >= 0 && (code & DSERVER_MACH_MSG_OOL_COPIED_IN)) || code == -DSERVER_RPC_RESTART))
-		{
-			for (int i = 0; i < nool; i++)
-				sys_munmap((void*) (uintptr_t) ool[i].start, ool[i].end - ool[i].start);
-		}
-		if (nool > 0 && code >= 0)
-			code &= ~DSERVER_MACH_MSG_OOL_COPIED_IN;
-	}
+	code = dserver_rpc_mach_msg_overwrite(msg, option, send_size, rcv_size, rcv_name, timeout, notify, rcv_msg);
 
 	if (code < 0) {
-		if (code == -DSERVER_RPC_RESTART) {
-			// the server could not perform the call because a signal arrived while it needed this thread
-			// (e.g. to map memory for a kernel object). nothing was sent and the message is back in our buffer;
-			// the signal has been handled by now, so send it again. the caller never sees this, whatever its options.
-			goto retry;
-		}
 		if (code == -LINUX_EINTR) {
 			// when the RPC call returns EINTR, it means we didn't manage to send the RPC message to the server;
 			// when the RPC receive operation receives EINTR, it retries the call, meaning we should never see EINTR from an RPC receive.
@@ -217,74 +132,37 @@ kern_return_t semaphore_signal_thread_trap_impl(
 	return KERN_FAILURE;
 }
 
-extern uint64_t mach_absolute_time(void);
-
-#define SEMAPHORE_NSEC_PER_SEC 1000000000ull
-
-// The four semaphore wait traps share this. The server answers -DSERVER_RPC_RESTART when one of Darling's own
-// interrupts of the thread (a suspension, or a call the server makes the thread perform) ended the wait;
-// in XNU, these don't end the wait, so wait again. The semaphore of a *_signal variant has been signaled by
-// then, so only the wait is made again, and a timed wait keeps its original deadline (mach_absolute_time()
-// counts nanoseconds in Darling). Test: tests/mach-semaphore-thread-suspend.c in the main tree.
-static kern_return_t semaphore_wait_common(const char* name, mach_port_name_t wait_name, mach_port_name_t signal_name,
-		bool timed, unsigned int sec, clock_res_t nsec)
-{
-	uint64_t deadline = 0;
-
-	if (timed) {
-		deadline = mach_absolute_time() + (uint64_t)sec * SEMAPHORE_NSEC_PER_SEC + (uint32_t)nsec;
-	}
-
-	for (;;) {
-		int code;
-
-		if (signal_name != MACH_PORT_NULL) {
-			code = timed
-				? dserver_rpc_semaphore_timedwait_signal(wait_name, signal_name, sec, nsec)
-				: dserver_rpc_semaphore_wait_signal(wait_name, signal_name);
-		} else {
-			code = timed
-				? dserver_rpc_semaphore_timedwait(wait_name, sec, nsec)
-				: dserver_rpc_semaphore_wait(wait_name);
-		}
-
-		if (code == -DSERVER_RPC_RESTART) {
-			signal_name = MACH_PORT_NULL;
-			if (timed) {
-				uint64_t now = mach_absolute_time();
-				if (now >= deadline) {
-					return KERN_OPERATION_TIMED_OUT;
-				}
-				uint64_t remaining = deadline - now;
-				sec = (unsigned int)(remaining / SEMAPHORE_NSEC_PER_SEC);
-				nsec = (clock_res_t)(remaining % SEMAPHORE_NSEC_PER_SEC);
-			}
-			continue;
-		}
-
-		if (code < 0) {
-			if (code == -LINUX_EINTR) {
-				return KERN_ABORTED;
-			}
-			__simple_printf("%s failed (internally): %d\n", name, code);
-			__simple_abort();
-		}
-
-		return code;
-	}
-}
-
 kern_return_t semaphore_wait_trap_impl(
 				mach_port_name_t wait_name)
 {
-	return semaphore_wait_common("semaphore_wait", wait_name, MACH_PORT_NULL, false, 0, 0);
+	int code = dserver_rpc_semaphore_wait(wait_name);
+
+	if (code < 0) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
+			return KERN_ABORTED;
+		}
+		__simple_printf("semaphore_wait failed (internally): %d\n", code);
+		__simple_abort();
+	}
+
+	return code;
 }
 
 kern_return_t semaphore_wait_signal_trap_impl(
 				mach_port_name_t wait_name,
 				mach_port_name_t signal_name)
 {
-	return semaphore_wait_common("semaphore_wait_signal", wait_name, signal_name, false, 0, 0);
+	int code = dserver_rpc_semaphore_wait_signal(wait_name, signal_name);
+
+	if (code < 0) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
+			return KERN_ABORTED;
+		}
+		__simple_printf("semaphore_wait_signal failed (internally): %d\n", code);
+		__simple_abort();
+	}
+
+	return code;
 }
 
 kern_return_t semaphore_timedwait_trap_impl(
@@ -292,7 +170,17 @@ kern_return_t semaphore_timedwait_trap_impl(
 				unsigned int sec,
 				clock_res_t nsec)
 {
-	return semaphore_wait_common("semaphore_timedwait", wait_name, MACH_PORT_NULL, true, sec, nsec);
+	int code = dserver_rpc_semaphore_timedwait(wait_name, sec, nsec);
+
+	if (code < 0) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
+			return KERN_ABORTED;
+		}
+		__simple_printf("semaphore_timedwait failed (internally): %d\n", code);
+		__simple_abort();
+	}
+
+	return code;
 }
 
 kern_return_t semaphore_timedwait_signal_trap_impl(
@@ -301,7 +189,17 @@ kern_return_t semaphore_timedwait_signal_trap_impl(
 				unsigned int sec,
 				clock_res_t nsec)
 {
-	return semaphore_wait_common("semaphore_timedwait_signal", wait_name, signal_name, true, sec, nsec);
+	int code = dserver_rpc_semaphore_timedwait_signal(wait_name, signal_name, sec, nsec);
+
+	if (code < 0) {
+		if (code == -LINUX_EINTR || code == -LINUX_ECONNREFUSED) {
+			return KERN_ABORTED;
+		}
+		__simple_printf("semaphore_timedwait_signal failed (internally): %d\n", code);
+		__simple_abort();
+	}
+
+	return code;
 }
 
 kern_return_t clock_sleep_trap_impl(
@@ -433,37 +331,16 @@ kern_return_t _kernelrpc_mach_vm_map_trap_impl(
 	if (cur_protection & VM_PROT_EXECUTE)
 		prot |= PROT_EXEC;
 
-#ifndef MAP_FIXED_NOREPLACE
-#define MAP_FIXED_NOREPLACE 0x100000
-#endif
-	// XNU fails a fixed request over existing mappings (KERN_NO_SPACE) unless
-	// VM_FLAGS_OVERWRITE is given; callers such as libmalloc's nano region probe rely on that.
-	const int fixed_no_overwrite =!(flags & VM_FLAGS_ANYWHERE) && !(flags & VM_FLAGS_OVERWRITE);
 	if (!(flags & VM_FLAGS_ANYWHERE))
-		posix_flags |= fixed_no_overwrite ? MAP_FIXED_NOREPLACE : MAP_FIXED;
-	if ((flags >> 24) == VM_MEMORY_REALLOC) {
-		// Grow the mapping ending at *address in place. Linux only expands in place
-		// when the old range ends at the vma end, and old_addr must be page-aligned.
-		addr = (void*)__linux_mremap(((char*)*address) - vm_page_size, vm_page_size, vm_page_size + size, 0, NULL);
-		if (addr == MAP_FAILED)
-			return KERN_FAILURE;
-		// Return here: mremap's result sits one page below *address, so the fixed
-		// mapping check below would munmap the grown region and report KERN_NO_SPACE.
-		return KERN_SUCCESS;
-	}
-	else {
+		posix_flags |= MAP_FIXED;
+	if ((flags >> 24) == VM_MEMORY_REALLOC)
+		addr = (void*)__linux_mremap(((char*)*address) - 0x1000, 0x1000, 0x1000 + size, 0, NULL);
+	else
 		addr = mmap((void*)*address, size, prot, posix_flags, -1, 0);
-	}
-
+	
 	if (addr == MAP_FAILED)
 	{
-		return (fixed_no_overwrite && errno == EEXIST) ? KERN_NO_SPACE : KERN_FAILURE;
-	}
-	if (fixed_no_overwrite && (uintptr_t)addr != (uintptr_t)*address)
-	{
-		// Kernels without MAP_FIXED_NOREPLACE treat it as a hint.
-		munmap(addr, size);
-		return KERN_NO_SPACE;
+		return KERN_FAILURE;
 	}
 	
 	if (mask && ( ((uintptr_t)addr) & mask) != 0)
@@ -501,13 +378,7 @@ kern_return_t _kernelrpc_mach_port_allocate_trap_impl(
 				mach_port_name_t *name
 )
 {
-	int code;
-
-	// the server puts the new receive right in shared-queue mode only for a task with a region
-	if (right == MACH_PORT_RIGHT_RECEIVE)
-		mach_sq_prepare();
-
-	code = dserver_rpc_mach_port_allocate(target, right, name);
+	int code = dserver_rpc_mach_port_allocate(target, right, name);
 
 	if (code < 0) {
 		__simple_printf("mach_port_allocate failed (internally): %d\n", code);
@@ -637,11 +508,7 @@ kern_return_t _kernelrpc_mach_port_construct_trap_impl(
 				mach_port_name_t *name
 )
 {
-	int code;
-
-	mach_sq_prepare();
-
-	code = dserver_rpc_mach_port_construct(target, options, context, name);
+	int code = dserver_rpc_mach_port_construct(target, options, context, name);
 
 	if (code < 0) {
 		__simple_printf("mach_port_construct failed (internally): %d\n", code);
@@ -820,47 +687,17 @@ boolean_t swtch_impl(void)
 }
 
 extern int __linux_nanosleep(struct timespec* tv, struct timespec* rem);
-#ifndef SWITCH_OPTION_DISPATCH_CONTENTION
-#define SWITCH_OPTION_DISPATCH_CONTENTION 3
-#define SWITCH_OPTION_OSLOCK_DEPRESS 4
-#define SWITCH_OPTION_OSLOCK_WAIT 5
-#endif
 kern_return_t syscall_thread_switch_impl(
 				mach_port_name_t thread_name,
 				int option,
 				mach_msg_timeout_t option_time)
 {
-	unsigned long long ns;
-
-	// As in XNU's thread_switch(): the wait options block for option_time
-	// (milliseconds, microseconds for DISPATCH_CONTENTION); the others only
-	// give up the CPU.
-	switch (option) {
-	case SWITCH_OPTION_NONE:
-	case SWITCH_OPTION_DEPRESS:
-	case SWITCH_OPTION_OSLOCK_DEPRESS:
-		ns = 0;
-		break;
-	case SWITCH_OPTION_WAIT:
-	case SWITCH_OPTION_OSLOCK_WAIT:
-		ns = option_time * 1000000ULL;
-		break;
-	case SWITCH_OPTION_DISPATCH_CONTENTION:
-		ns = option_time * 1000ULL;
-		break;
-	default:
-		return KERN_INVALID_ARGUMENT;
-	}
-
-	if (ns == 0) {
-		__linux_sched_yield();
-	} else {
-		struct timespec tv = {
-			.tv_sec = ns / 1000000000ULL,
-			.tv_nsec = ns % 1000000000ULL
-		};
-		__linux_nanosleep(&tv, &tv);
-	}
+	struct timespec tv = {
+		.tv_sec = 0,
+		.tv_nsec = 1000000
+	};
+	// Sleep for 1ms
+	__linux_nanosleep(&tv, &tv);
 
 	// TODO: we could implement this with yield_to() in LKM
 	return KERN_SUCCESS;
@@ -925,15 +762,8 @@ kern_return_t pid_for_task_impl(
 
 kern_return_t mach_generate_activity_id_impl(mach_port_name_t task, int i, uint64_t* id)
 {
-	// The server's XNU trap validates the count and copies the result to
-	// this task, like the other pointer-bearing Mach RPCs.
-	int code = dserver_rpc_mach_generate_activity_id(task, i, id);
-	if (code < 0) {
-		__simple_printf("mach_generate_activity_id failed (internally): %d\n", code);
-		__simple_abort();
-	}
-
-	return code;
+	UNIMPLEMENTED_TRAP();
+	return KERN_FAILURE;
 }
 
 mach_port_name_t mk_timer_create_impl(void)

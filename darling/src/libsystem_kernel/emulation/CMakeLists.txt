@@ -6,25 +6,12 @@ enable_language(ASM)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=gnu99 -fvisibility=hidden -fPIC -fno-builtin -ggdb -Wno-int-conversion -Wno-compare-distinct-pointer-types")
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -nostdlib")
 
-# The release this kernel emulates: macOS 26.4, build 25E246, Darwin 25.4.0.
-# kern.osrelease, kern.version, kern.osversion and kern.osproductversion are
-# answered from these values. They are also published as global properties so
-# that the superproject generates SystemVersion.plist from the same release
-# instead of repeating it.
-set(EMULATED_RELEASE "25.4.0")
-set(EMULATED_OSVERSION "25E246")
-set(EMULATED_OSPRODUCTVERSION "26.4")
-
-set_property(GLOBAL PROPERTY DARLING_KERNEL_RELEASE "${EMULATED_RELEASE}")
-set_property(GLOBAL PROPERTY DARLING_OS_BUILD_VERSION "${EMULATED_OSVERSION}")
-set_property(GLOBAL PROPERTY DARLING_OS_PRODUCT_VERSION "${EMULATED_OSPRODUCTVERSION}")
-
 add_definitions(-DBSDTHREAD_WRAP_LINUX_PTHREAD
 	-DEMULATED_SYSNAME="Darwin"
-	-DEMULATED_RELEASE="${EMULATED_RELEASE}"
-	-DEMULATED_VERSION="Darwin Kernel Version ${EMULATED_RELEASE}"
-	-DEMULATED_OSVERSION="${EMULATED_OSVERSION}"
-	-DEMULATED_OSPRODUCTVERSION="${EMULATED_OSPRODUCTVERSION}"
+	-DEMULATED_RELEASE="20.6.0"
+	-DEMULATED_VERSION="Darwin Kernel Version 20.6.0"
+	-DEMULATED_OSVERSION="20G1120"
+	-DEMULATED_OSPRODUCTVERSION="11.7.4"
 )
 
 # include src/startup for rtsig.h
@@ -41,8 +28,6 @@ mig(src/other/signal/exc.defs)
 
 set(other_sources
 	src/other/mach/lkm.c
-	src/restartable.c
-	src/objc_bp_assist.c
 
 	${CMAKE_CURRENT_BINARY_DIR}/src/other/signal/mach_excUser.c
 )
@@ -55,7 +40,6 @@ set(common_sources
 
 set(conversion_sources
 	src/conversion/fcntl/open.c
-	src/conversion/network/cmsg.c
 	src/conversion/network/duct.c
 	src/conversion/network/getsockopt.c
 	src/conversion/network/recvmsg.c
@@ -75,17 +59,11 @@ set(linux_premigration_sources
 	src/linux_premigration/ext/epoll_wait.c
 	src/linux_premigration/ext/eventfd.c
 	src/linux_premigration/ext/eventfd_read.c
-	src/linux_premigration/ext/darling-nanosleep.c
 	src/linux_premigration/ext/eventfd_write.c
 	src/linux_premigration/ext/fanotify.c
 	src/linux_premigration/ext/file_handle.c
-	src/linux_premigration/ext/for-iosurface.c
 	src/linux_premigration/ext/for-libelfloader.c
 	src/linux_premigration/ext/for-libkqueue.c
-	src/linux_premigration/ext/for-platform-identity.c
-	src/linux_premigration/ext/for-sandbox.c
-	src/linux_premigration/ext/for-sysconfig.c
-	src/linux_premigration/ext/host-pid.c
 	src/linux_premigration/ext/for-xtrace.c
 	src/linux_premigration/ext/futex.c
 	src/linux_premigration/ext/inotify_add_watch.c
@@ -108,7 +86,6 @@ set(linux_premigration_sources
 	src/linux_premigration/signal/sigexc.c
 	src/linux_premigration/elfcalls_wrapper.c
 	src/linux_premigration/linux-syscall.S
-	src/linux_premigration/name_equivalence.c
 	src/linux_premigration/vchroot_userspace.c
 )
 
@@ -116,39 +93,23 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/bsd_syscall_table.c
 	src/xnu_syscall/bsd/bsd_syscall.S
 
-	src/xnu_syscall/bsd/helper/bpf/bpf_device.c
-	src/xnu_syscall/bsd/helper/bpf/bpf_program.c
-
-	src/xnu_syscall/bsd/helper/stat/guest_mount.c
-	src/xnu_syscall/bsd/helper/stat/mount_options.c
-
 	src/xnu_syscall/bsd/helper/ioctl/termios.c
 	src/xnu_syscall/bsd/helper/ioctl/filio.c
 	src/xnu_syscall/bsd/helper/ioctl/socket.c
 	src/xnu_syscall/bsd/helper/misc/common_at.c
 	src/xnu_syscall/bsd/helper/misc/readline.c
 	src/xnu_syscall/bsd/helper/misc/fdpath.c
-	src/xnu_syscall/bsd/helper/misc/fstore_passthrough.c
-	src/xnu_syscall/bsd/helper/misc/nofile_limit.c
-	src/xnu_syscall/bsd/helper/misc/posix_ipc_name.c
-	src/xnu_syscall/bsd/helper/misc/host_platform.c
-	src/xnu_syscall/bsd/helper/misc/platform_identity.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_hw.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_kern.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_machdep.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_net.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_proc.c
-	src/xnu_syscall/bsd/helper/misc/sysctl_security.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_sysctl.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_unspec.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_vm.c
 	src/xnu_syscall/bsd/helper/network/duct.c
-	src/xnu_syscall/bsd/helper/network/nosigpipe.c
-	src/xnu_syscall/bsd/helper/network/sockopt_extra.c
 
 	src/xnu_syscall/bsd/impl/audit/audit_addr.c
-	src/xnu_syscall/bsd/impl/audit/auditon.c
-	src/xnu_syscall/bsd/impl/audit/audit.c
 	src/xnu_syscall/bsd/impl/audit/audit_session_join.c
 	src/xnu_syscall/bsd/impl/audit/audit_session_port.c
 	src/xnu_syscall/bsd/impl/audit/audit_session_self.c
@@ -170,7 +131,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/fcntl/fcntl.c
 	src/xnu_syscall/bsd/impl/fcntl/open.c
 	src/xnu_syscall/bsd/impl/fcntl/openat.c
-	src/xnu_syscall/bsd/impl/guarded/change_fdguard_np.c
 	src/xnu_syscall/bsd/impl/guarded/guarded_close_np.c
 	src/xnu_syscall/bsd/impl/guarded/guarded_kqueue_np.c
 	src/xnu_syscall/bsd/impl/guarded/guarded_open_np.c
@@ -181,13 +141,11 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/kqueue/kevent_qos.c
 	src/xnu_syscall/bsd/impl/kqueue/kqueue.c
 	src/xnu_syscall/bsd/impl/misc/abort_with_payload.c
-	src/xnu_syscall/bsd/impl/misc/mremap_encrypted.c
 	src/xnu_syscall/bsd/impl/misc/clonefile.c
 	src/xnu_syscall/bsd/impl/misc/csops.c
 	src/xnu_syscall/bsd/impl/misc/csrctl.c
 	src/xnu_syscall/bsd/impl/misc/fileport_makefd.c
 	src/xnu_syscall/bsd/impl/misc/fileport_makeport.c
-	src/xnu_syscall/bsd/impl/misc/fsctl.c
 	src/xnu_syscall/bsd/impl/misc/fsgetpath.c
 	src/xnu_syscall/bsd/impl/misc/getentropy.c
 	src/xnu_syscall/bsd/impl/misc/gethostuuid.c
@@ -195,8 +153,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/misc/getrlimit.c
 	src/xnu_syscall/bsd/impl/misc/getrusage.c
 	src/xnu_syscall/bsd/impl/misc/iopolicysys.c
-	src/xnu_syscall/bsd/impl/misc/kdebug_trace.c
-	src/xnu_syscall/bsd/impl/misc/mac_syscall.c
 	src/xnu_syscall/bsd/impl/misc/proc_info.c
 	src/xnu_syscall/bsd/impl/misc/ptrace.c
 	src/xnu_syscall/bsd/impl/misc/reboot.c
@@ -205,9 +161,7 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/misc/shared_region_check_np.c
 	src/xnu_syscall/bsd/impl/misc/syscall.c
 	src/xnu_syscall/bsd/impl/misc/sysctl.c
-	src/xnu_syscall/bsd/impl/misc/thread_selfcounts.c
 	src/xnu_syscall/bsd/impl/misc/thread_selfid.c
-	src/xnu_syscall/bsd/impl/misc/thread_selfusage.c
 	src/xnu_syscall/bsd/impl/mman/madvise.c
 	src/xnu_syscall/bsd/impl/mman/mman.c
 	src/xnu_syscall/bsd/impl/mman/msync.c
@@ -222,8 +176,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/network/recvfrom.c
 	src/xnu_syscall/bsd/impl/network/recvmsg.c
 	src/xnu_syscall/bsd/impl/network/sendmsg.c
-	src/xnu_syscall/bsd/impl/network/sendfile.c
-	src/xnu_syscall/bsd/impl/network/msg_x.c
 	src/xnu_syscall/bsd/impl/network/sendto.c
 	src/xnu_syscall/bsd/impl/network/setsockopt.c
 	src/xnu_syscall/bsd/impl/network/shutdown.c
@@ -233,10 +185,7 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/process/fork.c
 	src/xnu_syscall/bsd/impl/process/getpriority.c
 	src/xnu_syscall/bsd/impl/process/posix_spawn.c
-	src/xnu_syscall/bsd/impl/process/process_policy.c
 	src/xnu_syscall/bsd/impl/process/setpriority.c
-	src/xnu_syscall/bsd/impl/process/task_inspect_for_pid.c
-	src/xnu_syscall/bsd/impl/process/task_read_for_pid.c
 	src/xnu_syscall/bsd/impl/process/vfork.c
 	src/xnu_syscall/bsd/impl/process/wait4.c
 	src/xnu_syscall/bsd/impl/process/waitid.c
@@ -244,10 +193,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/psynch/psynch_cvclrprepost.c
 	src/xnu_syscall/bsd/impl/psynch/psynch_cvsignal.c
 	src/xnu_syscall/bsd/impl/psynch/psynch_cvwait.c
-	src/xnu_syscall/bsd/impl/psynch/psynch_inproc.c
-	src/xnu_syscall/bsd/impl/psynch/ksyn/kern_synch.c
-	src/xnu_syscall/bsd/impl/psynch/ksyn/ksyn_kern.c
-	src/xnu_syscall/bsd/impl/psynch/ksyn/ksyn_jmp.S
 	src/xnu_syscall/bsd/impl/psynch/psynch_mutexdrop.c
 	src/xnu_syscall/bsd/impl/psynch/psynch_mutexwait.c
 	src/xnu_syscall/bsd/impl/psynch/psynch_rw_rdlock.c
@@ -276,8 +221,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/stat/mkdir.c
 	src/xnu_syscall/bsd/impl/stat/mkdirat.c
 	src/xnu_syscall/bsd/impl/stat/mkfifo.c
-	src/xnu_syscall/bsd/impl/stat/mkfifoat.c
-	src/xnu_syscall/bsd/impl/stat/mount_table.c
 	src/xnu_syscall/bsd/impl/stat/rmdir.c
 	src/xnu_syscall/bsd/impl/stat/stat.c
 	src/xnu_syscall/bsd/impl/stat/stat64_extended.c
@@ -289,8 +232,6 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/time/futimes.c
 	src/xnu_syscall/bsd/impl/time/getitimer.c
 	src/xnu_syscall/bsd/impl/time/gettimeofday.c
-	src/xnu_syscall/bsd/impl/time/ntp_adjtime.c
-	src/xnu_syscall/bsd/impl/time/ntp_gettime.c
 	src/xnu_syscall/bsd/impl/time/setitimer.c
 	src/xnu_syscall/bsd/impl/time/utimes.c
 	src/xnu_syscall/bsd/impl/unistd/access.c
@@ -335,21 +276,15 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/impl/unistd/linkat.c
 	src/xnu_syscall/bsd/impl/unistd/lseek.c
 	src/xnu_syscall/bsd/impl/unistd/mknod.c
-	src/xnu_syscall/bsd/impl/unistd/mknodat.c
 	src/xnu_syscall/bsd/impl/unistd/pipe.c
-	src/xnu_syscall/bsd/impl/aio/aio.c
 	src/xnu_syscall/bsd/impl/unistd/pread.c
-	src/xnu_syscall/bsd/impl/unistd/preadv.c
 	src/xnu_syscall/bsd/impl/unistd/pwrite.c
-	src/xnu_syscall/bsd/impl/unistd/pwritev.c
-	src/xnu_syscall/bsd/impl/mach/mach_eventlink.c
 	src/xnu_syscall/bsd/impl/unistd/read.c
 	src/xnu_syscall/bsd/impl/unistd/readlink.c
 	src/xnu_syscall/bsd/impl/unistd/readlinkat.c
 	src/xnu_syscall/bsd/impl/unistd/readv.c
 	src/xnu_syscall/bsd/impl/unistd/rename.c
 	src/xnu_syscall/bsd/impl/unistd/renameat.c
-	src/xnu_syscall/bsd/impl/unistd/renameatx_np.c
 	src/xnu_syscall/bsd/impl/unistd/setegid.c
 	src/xnu_syscall/bsd/impl/unistd/seteuid.c
 	src/xnu_syscall/bsd/impl/unistd/setgid.c
@@ -398,8 +333,6 @@ set(xnu_syscall_mach_sources
 
 	src/xnu_syscall/mach/impl/mach_time.c
 	src/xnu_syscall/mach/impl/mach_traps.c
-	src/xnu_syscall/mach/impl/mach_sq.c
-	${CMAKE_SOURCE_DIR}/src/external/darlingserver/sq/mach-sq.c
 )
 
 set(xnu_syscall_machdep_sources
@@ -445,3 +378,4 @@ add_dependencies(emulation_dyld rtsig_h generate_dserver_rpc_wrappers)
 
 make_fat(emulation)
 make_fat(emulation_dyld)
+

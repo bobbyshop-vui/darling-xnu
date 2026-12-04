@@ -47,7 +47,6 @@ set(LIBSYSCALL_MIGS
 	mach/thread_act
 	mach/vm_map
 	mach/mach_vm
-	mach/mach_eventlink
 )
 
 set(LIBSYSCALL_MIGS_INTERNAL
@@ -109,12 +108,7 @@ endforeach()
 list(APPEND syscall_mig_sources_32 "${CMAKE_CURRENT_BINARY_DIR}/mach/exc-i386-Server.c")
 list(APPEND syscall_mig_sources_64 "${CMAKE_CURRENT_BINARY_DIR}/mach/exc-x86_64-Server.c")
 
-# The libsyscall-internal MIG headers declare the stubs' vm_address_t and vm_size_t parameters with the
-# types of the architecture they were generated for (mach_vm_address_t and mach_vm_size_t on a 64-bit
-# slice, the 32-bit types on i386). One header generated for the primary slice only makes the hand-written
-# wrappers in mach/mach_vm.c call the i386 stubs with 64-bit arguments (vm_remap, vm_map). Each slice gets
-# its own header, <name>-<arch>-_internal.h, and <name>_internal.h picks the one of the slice being compiled.
-set(MIG_MULTIARCH ${DARLING_ARCHS})
+unset(MIG_MULTIARCH)
 set(MIG_USER_HEADER_SUFFIX "_internal.h")
 set(MIG_USER_SOURCE_SUFFIX "_unused_internal_user.c")
 set(MIG_SERVER_HEADER_SUFFIX "_unused_internal_server.h")
@@ -122,15 +116,7 @@ set(MIG_SERVER_SOURCE_SUFFIX "_unused_internal_server.c")
 set(MIG_XTRACE_SUFFIX "_unused_xtrace2.c")
 foreach(MIG_FILENAME IN LISTS LIBSYSCALL_MIGS_INTERNAL)
 	mig("${MIG_FILENAME}.defs")
-	set(MIG_INTERNAL_SELECTOR "")
-	set(MIG_INTERNAL_CONDITION "if")
-	foreach(MIG_ARCH IN LISTS DARLING_ARCHS)
-		list(APPEND syscall_mig_internal_headers "${CMAKE_CURRENT_BINARY_DIR}/${MIG_FILENAME}-${MIG_ARCH}-_internal.h")
-		string(APPEND MIG_INTERNAL_SELECTOR "#${MIG_INTERNAL_CONDITION} defined(__${MIG_ARCH}__)\n#include \"${MIG_FILENAME}-${MIG_ARCH}-_internal.h\"\n")
-		set(MIG_INTERNAL_CONDITION "elif")
-	endforeach()
-	string(APPEND MIG_INTERNAL_SELECTOR "#else\n#error \"no libsyscall-internal MIG header for this architecture\"\n#endif\n")
-	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${MIG_FILENAME}_internal.h" CONTENT "${MIG_INTERNAL_SELECTOR}")
+	list(APPEND syscall_mig_internal_headers "${CMAKE_CURRENT_BINARY_DIR}/${MIG_FILENAME}_internal.h")
 
 	get_filename_component(MIG_HEADER_DIR ${MIG_FILENAME} DIRECTORY)
 
@@ -179,7 +165,6 @@ set(syscall_legacy_sources
 set(syscall_dynamic_sources
 	wrappers/_libc_funcptr.c
 	wrappers/_libkernel_init.c)
-
 
 set(syscall_sources
 	mach/mach_traps.S
@@ -230,7 +215,6 @@ set(syscall_sources
 	wrappers/sfi.c
 	# wrappers/sigsuspend-base.c
 	wrappers/stackshot.c
-	wrappers/statfs_ext.c
 	wrappers/system-version-compat.c
 	wrappers/system-version-compat-support.c
 	wrappers/terminate_with_reason.c
@@ -253,6 +237,7 @@ set(syscall_sources
 	wrappers/cancelable/sigsuspend-cancel.c
 
 	${syscall_legacy_sources}
+	wrappers/legacy/select-pre1050.c
 
 	wrappers/libproc/libproc.c
 	wrappers/libproc/proc_listpidspath.c
@@ -418,13 +403,13 @@ set(syscall_sources
 	bsdsyscalls/_getdirentriesattr.S
 	bsdsyscalls/_getdirentries.S
 	bsdsyscalls/_getdtablesize.S
-	bsdsyscalls/___getegid.S
+	bsdsyscalls/_getegid.S
 	bsdsyscalls/_getentropy.S
-	bsdsyscalls/___geteuid.S
+	bsdsyscalls/_geteuid.S
 	bsdsyscalls/_getfh.S
 	bsdsyscalls/_getfsstat64.S
 	bsdsyscalls/_getfsstat.S
-	bsdsyscalls/___getgid.S
+	bsdsyscalls/_getgid.S
 	bsdsyscalls/_getgroups.S
 	bsdsyscalls/___gethostuuid.S
 	bsdsyscalls/_getitimer.S
@@ -443,7 +428,7 @@ set(syscall_sources
 	bsdsyscalls/_getsockopt.S
 	bsdsyscalls/___gettid.S
 	bsdsyscalls/___gettimeofday.S
-	bsdsyscalls/___getuid.S
+	bsdsyscalls/_getuid.S
 	bsdsyscalls/___getwgroups.S
 	bsdsyscalls/_getxattr.S
 	bsdsyscalls/_grab_pgo_data.S
@@ -514,8 +499,6 @@ set(syscall_sources
 	bsdsyscalls/_mkdir.S
 	bsdsyscalls/___mkfifo_extended.S
 	bsdsyscalls/_mkfifo.S
-	bsdsyscalls/_mkfifoat.S
-	bsdsyscalls/_mknodat.S
 	bsdsyscalls/_mknod.S
 	bsdsyscalls/_mlockall.S
 	bsdsyscalls/_mlock.S
@@ -753,7 +736,7 @@ set_source_files_properties(wrappers/cancelable/select-cancel.c PROPERTIES COMPI
 set_source_files_properties(wrappers/cancelable/select.c PROPERTIES COMPILE_FLAGS "-U_DARWIN_C_SOURCE")
 
 foreach (file IN ITEMS ${syscall_legacy_sources})
-	set_source_files_properties(${file} PROPERTIES COMPILE_FLAGS "-U_DARWIN_C_SOURCE -U_POSIX_C_SOURCE -U__DARWIN_UNIX03 -D__DARWIN_UNIX03=0  -U__DARWIN_C_LEVEL")
+	set_source_files_properties(${file} PROPERTIES COMPILE_FLAGS "${CMAKE_C_FLAGS} -U_DARWIN_C_SOURCE -U_POSIX_C_SOURCE -U__DARWIN_UNIX03 -D__DARWIN_UNIX03=0  -U__DARWIN_C_LEVEL")
 endforeach(file)
 
 add_compile_options(
@@ -765,42 +748,23 @@ add_compile_options(
 	-momit-leaf-frame-pointer
 )
 
-# The MIG interfaces of the 32-bit and of the 64-bit slices
-if (BUILD_TARGET_32BIT)
-	add_darling_object_library(libsyscall_32 32BIT_ONLY ${syscall_mig_sources_32})
-	add_dependencies(libsyscall_32
-		libsyscall_generate_mig_headers
-		libsyscall_generate_mig_internal_headers
-	)
-endif()
+add_darling_object_library(libsyscall_32 32BIT_ONLY ${syscall_mig_sources_32})
+add_dependencies(libsyscall_32
+	libsyscall_generate_mig_headers
+	libsyscall_generate_mig_internal_headers
+)
 
-if (BUILD_TARGET_64BIT)
-	add_darling_object_library(libsyscall_64 64BIT_ONLY ${syscall_mig_sources_64})
-	add_dependencies(libsyscall_64
-		libsyscall_generate_mig_headers
-		libsyscall_generate_mig_internal_headers
-	)
-endif()
+add_darling_object_library(libsyscall_64 64BIT_ONLY ${syscall_mig_sources_64})
+add_dependencies(libsyscall_64
+	libsyscall_generate_mig_headers
+	libsyscall_generate_mig_internal_headers
+)
 
 add_darling_object_library(libsyscall ${syscall_sources})
 add_dependencies(libsyscall
 	libsyscall_generate_mig_headers
 	libsyscall_generate_mig_internal_headers
 )
-
-# The pre-10.5 select() variant exists on the Intel slices only: arm64 has no pre-10.5 variants, and
-# there it would define the plain names select-cancel.c defines (libsyscall_pre1050_objects is empty
-# without an Intel slice)
-darling_archs(syscall_intel_archs FAMILY x86)
-set(libsyscall_pre1050_objects "" PARENT_SCOPE)
-if (syscall_intel_archs)
-	add_darling_object_library(libsyscall_pre1050 ARCHS ${syscall_intel_archs} SOURCES wrappers/legacy/select-pre1050.c)
-	add_dependencies(libsyscall_pre1050
-		libsyscall_generate_mig_headers
-		libsyscall_generate_mig_internal_headers
-	)
-	set(libsyscall_pre1050_objects $<TARGET_OBJECTS:libsyscall_pre1050> PARENT_SCOPE)
-endif()
 
 add_darling_object_library(libsyscall_dynamic ${syscall_dynamic_sources})
 add_dependencies(libsyscall_dynamic
@@ -819,5 +783,6 @@ make_fat(libsyscall_dynamic)
 #add_darling_object_library(libsyscall_legacy_extra wrappers/legacy/select.c)
 #set_target_properties(libsyscall_legacy_extra PROPERTIES COMPILE_FLAGS
 #	"${CMAKE_C_FLAGS} -U_DARWIN_C_SOURCE -U_POSIX_C_SOURCE -U__DARWIN_UNIX03 -D__DARWIN_UNIX03=0 -U__DARWIN_C_LEVEL")
+
 
 

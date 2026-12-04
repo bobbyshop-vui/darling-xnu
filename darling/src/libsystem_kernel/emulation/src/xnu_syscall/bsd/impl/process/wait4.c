@@ -5,32 +5,23 @@
 
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/conversion/errno.h>
-#include <darling/emulation/conversion/duct_errno.h>
 #include <darling/emulation/conversion/process/wait4.h>
 #include <darling/emulation/conversion/signal/duct_signals.h>
 #include <darling/emulation/linux_premigration/signal/sigexc.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/ptrace.h>
 #include <darling/emulation/other/mach/lkm.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
-#include <darlingserver/rpc.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/bsdthread/cancelable.h>
 
 extern int getpid(void);
 
-static long sys_wait4_common(int pid, int* status, int options, void* rusage, bool cancelable);
-
 long sys_wait4(int pid, int* status, int options, void* rusage)
 {
 	CANCELATION_POINT();
-	return sys_wait4_common(pid, status, options, rusage, true);
+	return sys_wait4_nocancel(pid, status, options, rusage);
 }
 
 long sys_wait4_nocancel(int pid, int* status, int options, void* rusage)
-{
-	return sys_wait4_common(pid, status, options, rusage, false);
-}
-
-static long sys_wait4_common(int pid, int* status, int options, void* rusage, bool cancelable)
 {
 	int ret, linux_options;
 	int mystatus;
@@ -42,15 +33,7 @@ static long sys_wait4_common(int pid, int* status, int options, void* rusage, bo
 	linux_options = waitopts_bsd_to_linux(options);
 
 restart:
-	ret = LINUX_SYSCALL_C(cancelable, __NR_wait4, pid, status, linux_options, rusage);
-	if (ret == -LINUX_ECHILD)
-	{
-		// A process this one attached to with ptrace is not a Linux child,
-		// but XNU lets the tracer wait for it.
-		ret = ptrace_wait_tracee(pid, status, options & BSD_WNOHANG);
-		if (ret == 0)
-			return 0;
-	}
+	ret = LINUX_SYSCALL(__NR_wait4, pid, status, linux_options, rusage);
 	if (ret < 0)
 		return errno_linux_to_bsd(ret);
 
@@ -68,14 +51,6 @@ restart:
 	{
 		int signal = *status >> 8;
 		signal = signum_linux_to_bsd(signal);
-		// A process started with POSIX_SPAWN_START_SUSPENDED stops itself with a SIGSTOP of its own making. Like on
-		// macOS, where such a process is suspended and not stopped by a signal, it is reported as stopped without one.
-		if (signal == SIGSTOP)
-		{
-			bool at_start = false;
-			if (dserver_rpc_stopped_at_start(ret, &at_start) >= 0 && at_start)
-				signal = 0;
-		}
 		*status = (*status & 0x7f) | (signal << 8);
 	}
 

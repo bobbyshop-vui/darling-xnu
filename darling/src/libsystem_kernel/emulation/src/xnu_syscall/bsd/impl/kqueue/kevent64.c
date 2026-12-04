@@ -7,10 +7,7 @@
 #include <darling/emulation/conversion/errno.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
 
-// Same prototype as libkqueue's strong definition; see kevent.c for why it is not "...".
-int __attribute__((weak)) __attribute__((visibility("default"))) kevent64_impl(int kq, const struct kevent64_s *changelist,
-			int nchanges, struct kevent64_s *eventlist, int nevents, unsigned int flags,
-			const struct timespec *timeout) { return -ENOSYS; }
+int __attribute__((weak)) __attribute__((visibility("default"))) kevent64_impl(int kq, ...) { return -ENOSYS; }
 
 long sys_kevent64(int kq, const struct kevent64_s *changelist, int nchanges,
 			struct kevent64_s *eventlist, int nevents, unsigned int flags,

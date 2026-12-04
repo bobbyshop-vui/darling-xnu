@@ -1,28 +1,22 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/fileport_makeport.h>
 
-#include <sys/fcntl.h>
-
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/conversion/errno.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/fcntl/fcntl.h>
-
-#include <darlingserver/rpc.h>
+#include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
+#include <darling/emulation/other/mach/lkm.h>
 
 long sys_fileport_makeport(int fd, int* port)
 {
-	uint32_t port_name = 0;
-	int ret;
+	struct fileport_makeport_args args;
 
-	// the descriptor is passed to darlingserver, and passing an invalid one
-	// fails the RPC itself, so report EBADF for it here
-	ret = sys_fcntl_nocancel(fd, F_GETFD, 0);
-	if (ret < 0)
-		return ret;
+	args.fd = fd;
+	args.port_out = 0;
 
-	ret = dserver_rpc_fileport_makeport(fd, &port_name);
+	int ret = lkm_call(NR_fileport_makeport, &args);
+
 	if (ret < 0)
 		return errno_linux_to_bsd(ret);
 
-	*port = port_name;
+	*port = args.port_out;
 	return 0;
 }

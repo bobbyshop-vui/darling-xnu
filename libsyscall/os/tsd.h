@@ -56,19 +56,6 @@
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
 #endif
 
-#ifdef DARLING
-#ifdef __cplusplus
-extern "C" {
-#endif
-extern int __linux_syscall(int nr, ...);
-#ifdef __arm64__
-extern long sys_thread_get_rseq_cpu_id_offset(void);
-#endif
-#ifdef __cplusplus
-}
-#endif
-#endif
-
 extern void _thread_set_tsd_base(void *tsd_base);
 
 __attribute__((always_inline))
@@ -76,59 +63,10 @@ static __inline__ unsigned int
 _os_cpu_number(void)
 {
 #ifdef DARLING
-#if defined(__x86_64__)
-	// Linux stores (node << 12) | cpu in IA32_TSC_AUX, which RDTSCP returns
-	// without entering the kernel; the vDSO's getcpu() reads it the same way.
-	// It is used once a read agrees with getcpu() (a host kernel that does not
-	// use RDTSCP leaves IA32_TSC_AUX unset even when the CPU has it).
-	static int __darling_has_rdtscp = -1;
-	if (__builtin_expect(__darling_has_rdtscp < 0, 0)) {
-		unsigned int a, b, c, d;
-		int usable = 0;
-		int attempt;
-		__asm__ volatile ("cpuid" : "=a" (a), "=b" (b), "=c" (c), "=d" (d) : "a" (0x80000001), "c" (0));
-		(void) a; (void) b; (void) c;
-		if ((d >> 27) & 1) {
-			// a migration between the reads makes them disagree; try a few times
-			for (attempt = 0; attempt < 3; attempt++) {
-				unsigned int before = 0, after = 0, lo, hi, aux;
-				__linux_syscall(__NR_getcpu, &before, 0, 0, 0, 0, 0);
-				__asm__ volatile ("rdtscp" : "=a" (lo), "=d" (hi), "=c" (aux));
-				__linux_syscall(__NR_getcpu, &after, 0, 0, 0, 0, 0);
-				(void) lo; (void) hi;
-				if (before == after) {
-					usable = (aux & 0xfff) == before;
-					break;
-				}
-			}
-		}
-		__darling_has_rdtscp = usable;
-	}
-	if (__builtin_expect(__darling_has_rdtscp, 1)) {
-		unsigned int lo, hi, aux;
-		__asm__ volatile ("rdtscp" : "=a" (lo), "=d" (hi), "=c" (aux));
-		(void) lo; (void) hi;
-		return aux & 0xfff;
-	}
-#elif defined(__arm64__)
-	// glibc registers rseq for every thread, so the kernel keeps its cpu_id
-	// current in the thread control block; it is negative until registered.
-	long rseq_offset = sys_thread_get_rseq_cpu_id_offset();
-	if (__builtin_expect(rseq_offset != 0, 1)) {
-		int cpu = __atomic_load_n(
-			(const int *)((const char *)__builtin_thread_pointer() + rseq_offset),
-			__ATOMIC_RELAXED);
-		if (__builtin_expect(cpu >= 0, 1))
-			return (unsigned int)cpu;
-	}
-#endif
+	extern int __linux_syscall(int nr, ...);
 
 	unsigned int cpu_num = 0;
-	/* __linux_syscall is defined with six longs, not variadic: on arm64 Darwin
-	 * a variadic call passes them on the stack, where it never looks, and the
-	 * kernel sees garbage (getcpu then fails with EFAULT on every call). */
-	int status = ((int (*)(int, long, long, long, long, long, long))__linux_syscall)(
-		__NR_getcpu, (long)&cpu_num, 0, 0, 0, 0, 0);
+	int status = __linux_syscall(__NR_getcpu, &cpu_num, 0, 0, 0, 0, 0);
 	// should we even check? i don't think it's possible for it to fail with these arguments
 	if (status < 0) {
 		return 0; // i guess?
@@ -197,38 +135,6 @@ _os_tsd_set_direct(unsigned long slot, void *val)
 
 #elif defined(__arm__) || defined(__arm64__)
 
-#if defined(DARLING) && defined(__arm64__)
-/* On Linux/aarch64, TPIDRRO_EL0 is owned by Linux pthread, not Darwin TSD.
- * Phase 3 stores the Darwin TSD base in a tid-keyed hash table accessed via
- * sys_thread_get_tsd_base(). Use that instead of the hardware register.
- *
- * When the loader has announced a TLS slot (__darling_tsd_slot_offset, the
- * slot's offset from the thread pointer, ~0UL if it did not), the thread's base
- * is in it once the thread has set one, so read it here without a call, and
- * every time: a thread sets its base while it runs. */
-#ifdef __cplusplus
-extern "C" {
-#endif
-__attribute__((visibility("default"))) extern void* sys_thread_get_tsd_base(void);
-__attribute__((visibility("default"))) extern unsigned long __darling_tsd_slot_offset;
-#ifdef __cplusplus
-}
-#endif
-
-__attribute__((always_inline))
-static __inline__ void**
-_os_tsd_get_base(void)
-{
-	unsigned long offset = __atomic_load_n(&__darling_tsd_slot_offset, __ATOMIC_RELAXED);
-	if (__builtin_expect(offset != ~0UL, 1)) {
-		void* base = __atomic_load_n((void* const*)((uintptr_t)__builtin_thread_pointer() + offset), __ATOMIC_RELAXED);
-		if (__builtin_expect(base != 0, 1))
-			return (void**)base;
-	}
-	return (void**)sys_thread_get_tsd_base();
-}
-#define _os_tsd_get_base()  _os_tsd_get_base()
-#else
 __attribute__((always_inline, pure))
 static __inline__ void**
 _os_tsd_get_base(void)
@@ -248,7 +154,6 @@ _os_tsd_get_base(void)
 	return (void**)(uintptr_t)tsd;
 }
 #define _os_tsd_get_base()  _os_tsd_get_base()
-#endif /* DARLING && __arm64__ */
 
 #else
 #error _os_tsd_get_base not implemented on this architecture
@@ -316,22 +221,10 @@ _os_ptr_munge(uintptr_t ptr)
 
 #elif defined(__arm64__)
 
-#if defined(DARLING)
-/* On Linux/aarch64, TPIDRRO_EL0 is owned by the kernel (returns 0 to user
- * mode), and TPIDR_EL0 belongs to glibc's pthread, not Darwin TSD. The C-side
- * Darwin TSD lookup uses a tid-keyed hash table (see tls.c) which we cannot
- * cheaply call from asm. Disable PTR_MUNGE here by using a zero token —
- * XOR-with-zero is the identity transform, so setjmp/longjmp still match,
- * we just lose the obfuscation hardening. The same change is required for
- * any other asm site using _OS_PTR_MUNGE on darling arm64. */
-#define _OS_PTR_MUNGE_TOKEN(_reg, _token) \
-	mov	_token, #0
-#else
 #define _OS_PTR_MUNGE_TOKEN(_reg, _token) \
 	mrs _reg, TPIDRRO_EL0 %% \
 	and	_reg, _reg, #~0x7 %% \
 	ldr	_token, [ _reg,  #_OS_TSD_OFFSET(__TSD_PTR_MUNGE) ]
-#endif // DARLING
 
 #endif // defined(__arm64__)
 

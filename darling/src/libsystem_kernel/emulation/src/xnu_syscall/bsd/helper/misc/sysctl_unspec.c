@@ -63,7 +63,8 @@ sysctl_handler(handle_oid_to_name)
 		current = next;
 	}
 
-	return copyout_string(sname, old, oldlen);
+	copyout_string(sname, old, oldlen);
+	return 0;
 }
 
 sysctl_handler(handle_name_to_oid)

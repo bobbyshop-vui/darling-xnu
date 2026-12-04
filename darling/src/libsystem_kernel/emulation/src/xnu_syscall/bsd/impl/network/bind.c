@@ -26,8 +26,7 @@ long sys_bind(int fd, const void* name, int socklen)
 		return -EINVAL;
 
 	fixed = __builtin_alloca(sockaddr_fixup_size_from_bsd(name, socklen));
-	int dir_fd;
-	ret = socklen = sockaddr_fixup_from_bsd_for_call(fixed, name, socklen, &dir_fd);
+	ret = socklen = sockaddr_fixup_from_bsd(fixed, name, socklen);
 	if (ret < 0)
 		return ret;
 
@@ -36,7 +35,6 @@ long sys_bind(int fd, const void* name, int socklen)
 #else
 	ret = LINUX_SYSCALL(__NR_bind, fd, fixed, socklen);
 #endif
-	sockaddr_fixup_release(dir_fd);
 
 	if (ret < 0)
 		ret = errno_linux_to_bsd(ret);

@@ -16,7 +16,6 @@ int native_dlclose(void* module);
 void native_exit(int ec);
 
 long native_sysconf(int name);
-int native_fork(void);
 
 // Native thread wrapping
 void* __darling_thread_create(unsigned long stack_size, unsigned long pthobj_size,
@@ -31,7 +30,6 @@ void* __darling_thread_get_stack(void);
 
 const void* __dserver_socket_address(void);
 int __dserver_per_thread_socket(void);
-void __darling_elf_postfork_child(void); // see elfcalls.h
 void __dserver_per_thread_socket_refresh(void);
 void __dserver_close_socket(int socket);
 

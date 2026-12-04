@@ -1,9 +1,6 @@
 #include <darling/emulation/xnu_syscall/bsd/bsd_syscall_table.h>
 
-#include <darling/emulation/xnu_syscall/bsd/impl/aio/aio.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/audit/audit_addr.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/audit/auditon.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/audit/audit.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/audit/audit_session_join.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/audit/audit_session_port.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/audit/audit_session_self.h>
@@ -25,7 +22,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/fcntl/fcntl.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/fcntl/open.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/fcntl/openat.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/guarded/change_fdguard_np.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/guarded/guarded_close_np.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/guarded/guarded_kqueue_np.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/guarded/guarded_open_np.h>
@@ -36,14 +32,11 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kevent_qos.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/abort_with_payload.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/mremap_encrypted.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/mach/mach_eventlink.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/clonefile.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/csops.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/csrctl.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/fileport_makefd.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/fileport_makeport.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/fsctl.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/fsgetpath.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/getentropy.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/gethostuuid.h>
@@ -51,8 +44,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/getrlimit.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/getrusage.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/iopolicysys.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/kdebug_trace.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/mac_syscall.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/proc_info.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/ptrace.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/reboot.h>
@@ -61,9 +52,7 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/shared_region_check_np.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/syscall.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/sysctl.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/thread_selfcounts.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/thread_selfid.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/misc/thread_selfusage.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/mman/madvise.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/mman/mman.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/mman/msync.h>
@@ -78,8 +67,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/network/recvfrom.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/recvmsg.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/sendmsg.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/network/sendfile.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/network/msg_x.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/sendto.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/setsockopt.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/shutdown.h>
@@ -90,8 +77,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/process/getpriority.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/process/posix_spawn.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/process/setpriority.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/process/task_inspect_for_pid.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/process/task_read_for_pid.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/process/vfork.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/process/wait4.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/process/waitid.h>
@@ -127,7 +112,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/mkdir.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/mkdirat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/mkfifo.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/stat/mkfifoat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/rmdir.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/stat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/stat64_extended.h>
@@ -139,8 +123,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/time/futimes.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/time/getitimer.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/time/gettimeofday.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/time/ntp_adjtime.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/time/ntp_gettime.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/time/setitimer.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/time/utimes.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/access.h>
@@ -185,19 +167,15 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/linkat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/lseek.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/mknod.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/unistd/mknodat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/pipe.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/pread.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/unistd/preadv.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/pwrite.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/unistd/pwritev.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/read.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/readlink.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/readlinkat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/readv.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/rename.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/renameat.h>
-#include <darling/emulation/xnu_syscall/bsd/impl/unistd/renameatx_np.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/setegid.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/seteuid.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/setgid.h>
@@ -239,9 +217,16 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/xattr/setattrlistat.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/xattr/setxattr.h>
 
-long sys_process_policy(int scope, int action, int policy, int subtype, void* attrp, int pid, unsigned long long tid);
+// __mac_syscall(policy, call, arg): Darling loads no MAC policies (AMFI,
+// Sandbox, Quarantine), which is what ENOSYS tells the caller. Answer quietly
+// instead of printing "Unimplemented syscall (381)" every time code signing
+// validation asks AMFI.
+static long sys___mac_syscall_nopolicy(const char* policy, int call, void* arg)
+{
+	return -78 /* ENOSYS */;
+}
 
-void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
+void* __bsd_syscall_table[600] = {
 	[0] = sys_syscall,
 	[1] = sys_exit,
 	[2] = sys_fork,
@@ -345,13 +330,10 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[169] = sys_csops,
 	[170] = sys_csops_audittoken,
 	[173] = sys_waitid,
-	[179] = sys_kdebug_trace64,
-	[180] = sys_kdebug_trace,
 	[181] = sys_setgid,
 	[182] = sys_setegid,
 	[183] = sys_seteuid,
 	[184] = sys_sigreturn,
-	[186] = sys_thread_selfcounts,
 	[187] = sys_fdatasync,
 	[188] = sys_stat,
 	[189] = sys_fstat,
@@ -390,10 +372,8 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[239] = sys_fremovexattr,
 	[240] = sys_listxattr,
 	[241] = sys_flistxattr,
-	[242] = sys_fsctl,
 	[243] = sys_initgroups,
 	[244] = sys_posix_spawn,
-	[245] = sys_ffsctl,
 	[254] = sys_semctl,
 	[255] = sys_semget,
 	[256] = sys_semop,
@@ -421,16 +401,7 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[308] = sys_psynch_rw_unlock,
 	[310] = sys_getsid,
 	[312] = sys_psynch_cvclrprepost,
-	[313] = sys_aio_fsync,
-	[314] = sys_aio_return,
-	[315] = sys_aio_suspend,
-	[316] = sys_aio_cancel,
-	[317] = sys_aio_error,
-	[318] = sys_aio_read,
-	[319] = sys_aio_write,
-	[320] = sys_lio_listio,
 	[322] = sys_iopolicysys,
-	[323] = sys_process_policy,
 	[327] = sys_issetugid,
 	[328] = sys_pthread_kill,
 	[329] = sys_sigprocmask, // __pthread_sigmask
@@ -440,7 +411,6 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[333] = sys_pthread_canceled,
 	[334] = sys_semwait_signal,
 	[336] = sys_proc_info,
-	[337] = sys_sendfile,
 	[338] = sys_stat64,
 	[339] = sys_fstat64,
 	[340] = sys_lstat64,
@@ -453,8 +423,6 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[347] = sys_getfsstat64,
 	[348] = sys_pthread_chdir,
 	[349] = sys_pthread_fchdir,
-	[350] = sys_audit,
-	[351] = sys_auditon,
 	[357] = sys_getaudit_addr,
 	[358] = sys_setaudit_addr,
 	[360] = sys_bsdthread_create,
@@ -468,13 +436,7 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[369] = sys_kevent64,
 	[372] = sys_thread_selfid,
 	[374] = sys_kevent_qos,
-	[381] = sys___mac_syscall,
-	[480] = sys_recvmsg_x,
-	[481] = sys_sendmsg_x,
-	[488] = sys_renameatx_np,
-	[496] = sys_mach_eventlink_signal,
-	[497] = sys_mach_eventlink_wait_until,
-	[498] = sys_mach_eventlink_signal_wait_until,
+	[381] = sys___mac_syscall_nopolicy,
 	[394] = sys_pselect,
 	[395] = sys_pselect_nocancel,
 	[396] = sys_read_nocancel,
@@ -497,10 +459,8 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[413] = sys_sendto_nocancel,
 	[414] = sys_pread_nocancel,
 	[415] = sys_pwrite_nocancel,
-	[416] = sys_waitid_nocancel,
 	[417] = sys_poll_nocancel,
 	[420] = sys_sem_wait_nocancel,
-	[421] = sys_aio_suspend_nocancel,
 	[422] = sys_sigwait_nocancel,
 	[423] = sys_semwait_signal_nocancel,
 	[427] = sys_fsgetpath,
@@ -512,9 +472,6 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[441] = sys_guarded_open_np,
 	[442] = sys_guarded_close_np,
 	[443] = sys_guarded_kqueue_np,
-	[444] = sys_change_fdguard_np,
-	[447] = sys_connectx,
-	[448] = sys_disconnectx,
 	[461] = sys_getattrlistbulk,
 	[462] = sys_clonefileat,
 	[463] = sys_openat,
@@ -532,26 +489,11 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[475] = sys_mkdirat,
 	[476] = sys_getattrlistat,
 	[478] = sys_bsdthread_ctl,
-	[482] = sys_thread_selfusage,
 	[483] = sys_csrctl,
 	[500] = sys_getentropy,
 	[515] = sys_ulock_wait,
 	[516] = sys_ulock_wake,
 	[517] = sys_fclonefileat,
-	[489] = sys_mremap_encrypted,
-	[520] = sys_terminate_with_payload,
 	[521] = sys_abort_with_payload,
 	[524] = sys_setattrlistat,
-	[527] = sys_ntp_adjtime,
-	[528] = sys_ntp_gettime,
-  [538] = sys_task_inspect_for_pid,
-	[539] = sys_task_read_for_pid,
-	[540] = sys_preadv,
-	[541] = sys_pwritev,
-	[542] = sys_preadv_nocancel,
-	[543] = sys_pwritev_nocancel,
-	[544] = sys_ulock_wait2,
-	[545] = sys_proc_info_extended_id,
-	[553] = sys_mkfifoat,
-	[554] = sys_mknodat,
 };

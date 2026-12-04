@@ -48,17 +48,6 @@
 
 #include <sys/syscall.h>
 
-/*
- * ULF_NO_ERRNO (bit 24 of the ulock operation word, see sys/ulock.h) asks for
- * -errno to come back as an ordinary return value. Real XNU reports syscall
- * errors out of band in the carry flag, so its stubs need no help telling the
- * two apart; Darling reports them by return value, and so cannot tell the
- * -EINTR the flag asked for from an -EINTR meaning failure. The ulock stubs
- * therefore test the flag themselves and, when it is set, return the raw value
- * instead of calling cerror.
- */
-#define ULF_NO_ERRNO_BIT 0x01000000
-
 #if defined(__i386__)
 
 #include <architecture/i386/asm_help.h>
@@ -71,25 +60,9 @@
  */
 
 #ifdef DARLING
-	/*
-	 * __darling_bsd_syscall does not set the carry flag; like the x86_64
-	 * entry, it returns -errno in %eax on failure. Turn that into the
-	 * trap convention that the stubs test with jnb: carry set and a
-	 * positive errno in %eax on failure, carry clear on success.
-	 * cmpl leaves carry set for a success value and cmc inverts it; on
-	 * the failure path negl of the non-zero value sets it again.
-	 */
-	#define DARLING_SYSCALL_RESULT_TO_CF	\
-		cmpl	$-4095, %eax			;\
-		cmc					;\
-		jnc	9f				;\
-		negl	%eax				;\
-	9:
-	#define UNIX_SYSCALL_SYSENTER		call __darling_bsd_syscall ; DARLING_SYSCALL_RESULT_TO_CF
-	#define UNIX_SYSCALL_INT_TRAP		UNIX_SYSCALL_TRAP ; DARLING_SYSCALL_RESULT_TO_CF
+	#define UNIX_SYSCALL_SYSENTER		call __darling_bsd_syscall
 #else
 	#define UNIX_SYSCALL_SYSENTER		call __sysenter_trap
-	#define UNIX_SYSCALL_INT_TRAP		UNIX_SYSCALL_TRAP
 #endif
 #define UNIX_SYSCALL(name, nargs)			\
 	.globl	tramp_cerror				;\
@@ -104,7 +77,7 @@ LEAF(_##name, 0)					;\
 	.globl	tramp_cerror				;\
 LEAF(_##name, 0)					;\
 	movl	$ SYS_##name, %eax			;\
-	UNIX_SYSCALL_INT_TRAP			;\
+	UNIX_SYSCALL_TRAP				;\
 	jnb	2f					;\
 	BRANCH_EXTERN(tramp_cerror)  			;\
 2:
@@ -128,7 +101,7 @@ LEAF(_##name, 0)					;\
 #define UNIX_SYSCALL_INT_NONAME(name, nargs)		\
 	.globl	tramp_cerror_nocancel			;\
 	movl	$ SYS_##name, %eax			;\
-	UNIX_SYSCALL_INT_TRAP			;\
+	UNIX_SYSCALL_TRAP				;\
 	jnb	2f					;\
 	BRANCH_EXTERN(tramp_cerror_nocancel) 		;\
 2:
@@ -151,45 +124,6 @@ LEAF(pseudo, 0)					;\
 
 #define __SYSCALL_INT(pseudo, name, nargs)		\
 	PSEUDO_INT(pseudo, name, nargs)			;\
-	ret
-
-#ifdef DARLING
-/* Return the raw -errno value, without the carry flag conversion. */
-#define ULOCK_RAW_SYSCALL(name)				\
-	movl	$ SYS_##name, %eax			;\
-	call	__darling_bsd_syscall
-#elif defined(__SYSCALL_32BIT_ARG_BYTES) && ((__SYSCALL_32BIT_ARG_BYTES >= 4) && (__SYSCALL_32BIT_ARG_BYTES <= 20))
-#define ULOCK_RAW_SYSCALL(name)				\
-	movl	$(SYS_##name | (__SYSCALL_32BIT_ARG_BYTES << I386_SYSCALL_ARG_BYTES_SHIFT)), %eax	;\
-	UNIX_SYSCALL_SYSENTER
-#else
-#define ULOCK_RAW_SYSCALL(name)				\
-	movl	$ SYS_##name, %eax			;\
-	UNIX_SYSCALL_SYSENTER
-#endif
-
-#ifdef DARLING
-/*
- * For calls that cannot fail, such as getuid. On i386 every 32-bit value
- * is a valid result for them, including those in -4095..-1 (uid -2 is
- * nobody), so the result is returned without any error test.
- */
-#define __SYSCALL_NOERROR(pseudo, name, nargs)		\
-LEAF(pseudo, 0)						;\
-	movl	$ SYS_##name, %eax			;\
-	call	__darling_bsd_syscall			;\
-	ret
-#endif
-
-/* ulock stubs: the operation word is the first argument, on the stack. */
-#define ULOCK_SYSCALL(pseudo, name, nargs, cerror)	\
-LEAF(pseudo, 0)						;\
-	testl	$ ULF_NO_ERRNO_BIT, 4(%esp)		;\
-	je	3f					;\
-	ULOCK_RAW_SYSCALL(name)				;\
-	ret						;\
-3:							;\
-	UNIX_SYSCALL_NONAME(name, nargs, cerror)	;\
 	ret
 
 #elif defined(__x86_64__)
@@ -255,27 +189,6 @@ LEAF(pseudo, 0)					;\
 
 #define __SYSCALL(pseudo, name, nargs)			\
 	PSEUDO(pseudo, name, nargs, cerror)			;\
-	ret
-
-#ifdef DARLING
-	#define ULOCK_RAW_SYSCALL(name)				\
-		movl	$ SYS_##name, %eax			;\
-		call	__darling_bsd_syscall
-#else
-	#define ULOCK_RAW_SYSCALL(name)					\
-		movl	$ SYSCALL_CONSTRUCT_UNIX(SYS_##name), %eax	;\
-		UNIX_SYSCALL_SYSCALL
-#endif
-
-/* ulock stubs: the operation word arrives in %edi. */
-#define ULOCK_SYSCALL(pseudo, name, nargs, cerror)	\
-LEAF(pseudo, 0)						;\
-	testl	$ ULF_NO_ERRNO_BIT, %edi		;\
-	je	3f					;\
-	ULOCK_RAW_SYSCALL(name)				;\
-	ret						;\
-3:							;\
-	UNIX_SYSCALL_NONAME(name, nargs, cerror)	;\
 	ret
 
 #elif defined(__arm__)
@@ -562,27 +475,6 @@ pseudo:									;\
  * TBD
  */
 
-#ifdef DARLING
-/* On Darling/ARM64, we call into __darling_bsd_syscall via `bl` rather than
- * executing `svc` directly. `bl` clobbers LR, so we must save+restore it
- * around the call — the macOS-style wrappers fall through to `ret` on the
- * success path without their own stp/ldp. */
-#define DO_SYSCALL(num, cerror)                 \
-	mov   x16, #(num)                     %%\
-	stp   x29, x30, [sp, #-16]!           %%\
-	mov   x29, sp                         %%\
-	bl    __darling_bsd_syscall           %%\
-	ldp   x29, x30, [sp], #16             %%\
-	cmp   x0, #-4095                      %%\
-	b.lo  2f                              %%\
-	neg   x0, x0                          %%\
-	ARM64_STACK_PROLOG                    %%\
-	PUSH_FRAME                            %%\
-	bl    _##cerror                       %%\
-	POP_FRAME                             %%\
-	ARM64_STACK_EPILOG                    %%\
-2:
-#else
 #define DO_SYSCALL(num, cerror)                 \
 	mov   x16, #(num)                     %%\
 	svc   #SWI_SYSCALL                    %%\
@@ -593,7 +485,6 @@ pseudo:									;\
 	POP_FRAME                             %%\
 	ARM64_STACK_EPILOG                    %%\
 2:
-#endif
 
 #define MI_GET_ADDRESS(reg,var)  \
    adrp	reg, var@page      %%\
@@ -627,30 +518,6 @@ name:
 #define __SYSCALL2(pseudo, name, nargs, cerror)		\
   PSEUDO(pseudo, name, nargs, cerror)		%% \
   ret
-
-#ifdef DARLING
-#define ULOCK_RAW_SYSCALL(num)                  \
-	mov   x16, #(num)                     %%\
-	stp   x29, x30, [sp, #-16]!           %%\
-	mov   x29, sp                         %%\
-	bl    __darling_bsd_syscall           %%\
-	ldp   x29, x30, [sp], #16
-#else
-#define ULOCK_RAW_SYSCALL(num)                  \
-	mov   x16, #(num)                     %%\
-	svc   #SWI_SYSCALL
-#endif
-
-/* ulock stubs: the operation word arrives in w0. */
-#define ULOCK_SYSCALL(pseudo, name, nargs, cerror)	\
-  MI_ENTRY_POINT(pseudo)				%% \
-	tst	w0, #ULF_NO_ERRNO_BIT			%% \
-	b.eq	3f					%% \
-	ULOCK_RAW_SYSCALL(SYS_##name)			%% \
-	ret						%% \
-3:							%% \
-	SYSCALL_NONAME(name, nargs, cerror)		%% \
-	ret
 
 #else
 #error Unsupported architecture

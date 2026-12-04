@@ -53,11 +53,9 @@ LEAF(___fork, 0)
 
 	movl 	$ SYS_fork,%eax; 	// code for fork -> eax
 #ifdef DARLING
-	// a failure comes back as -errno
 	call	__darling_bsd_syscall
-	cmpl	$-4095, %eax
-	jb	L1
-	negl	%eax
+	cmpl	$0, %eax
+	jnb L1
 #else
 	UNIX_SYSCALL_TRAP		// do the system call
 	jnc	L1			// jump if CF==0
@@ -69,14 +67,8 @@ LEAF(___fork, 0)
 	ret
 	
 L1:
-#ifdef DARLING
-	// __darling_bsd_syscall returns 0 in the child and leaves %edx alone
-	testl	%eax, %eax
-	jnz	L2
-#else
 	orl	%edx,%edx	// CF=OF=0,  ZF set if zero result	
 	jz	L2		// parent, since r1 == 0 in parent, 1 in child
-#endif
 	
 	//child here...
 	xorl	%eax,%eax	// zero eax
@@ -92,12 +84,10 @@ LEAF(___fork, 0)
 	subq  $24, %rsp   // Align the stack, plus room for local storage
 
 #ifdef DARLING
-	// a failure comes back as -errno
 	movl	$ SYS_fork, %eax
 	call	__darling_bsd_syscall
-	cmpq	$-4095, %rax
-	jb	L1
-	negq	%rax
+	cmpq	$0, %rax
+	jnb L1
 #else
 	movl 	$ SYSCALL_CONSTRUCT_UNIX(SYS_fork),%eax; // code for fork -> rax
 	UNIX_SYSCALL_TRAP		// do the system call
@@ -158,38 +148,10 @@ Lparent:
 #elif defined(__arm64__)
 
 #include <mach/arm64/asm.h>
-
+	
 MI_ENTRY_POINT(___fork)
 	ARM64_STACK_PROLOG
 	PUSH_FRAME
-#ifdef DARLING
-	// Darling: route through __darling_bsd_syscall instead of svc trap
-	// (svc would enter the Linux kernel, which does not know XNU syscalls).
-	// __darling_bsd_syscall returns: x0 > 0 parent (child PID), x0 == 0 child,
-	// x0 in [-4095, -1] is -errno.
-	mov		x16, #SYS_fork
-	bl		__darling_bsd_syscall
-	tbnz	x0, #63, Lbotch_neg			// negative => error
-	cbnz	x0, Lparent					// positive => parent (child PID in x0)
-
-	// Child (x0 == 0)
-	MI_GET_ADDRESS(x9, __current_pid)
-	mov		w0, #0
-	str		w0, [x9]
-	POP_FRAME
-	ARM64_STACK_EPILOG
-
-Lbotch_neg:
-	neg		x0, x0						// convert -errno -> errno
-	MI_CALL_EXTERNAL(_cerror)
-	mov		w0, #-1
-	POP_FRAME
-	ARM64_STACK_EPILOG
-
-Lparent:
-	POP_FRAME
-	ARM64_STACK_EPILOG
-#else
 	// ARM moves a 1 in to r1 here, but I can't see why.
 	mov		x16, #SYS_fork				// Syscall code
 	svc		#SWI_SYSCALL				// Trap to kernel
@@ -198,8 +160,8 @@ Lparent:
 
 	// Child
 	MI_GET_ADDRESS(x9, __current_pid)	// Get address of cached "current pid"
-	mov		w0, #0
-	str		w0, [x9]					// Clear cached current pid
+	mov		w0, #0	
+	str		w0, [x9]					// Clear cached current pid				
 	POP_FRAME							// And done
 	ARM64_STACK_EPILOG
 
@@ -209,7 +171,6 @@ Lbotch:
 Lparent:
 	POP_FRAME							// Return
 	ARM64_STACK_EPILOG
-#endif
 
 #else
 #error Unsupported architecture

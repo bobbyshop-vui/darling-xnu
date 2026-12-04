@@ -2,9 +2,9 @@
 #define LINUX_FSTATAT_H
 
 struct stat;
-#include <darling/emulation/conversion/stat/types.h>
+struct stat64;
 
 long sys_fstatat(int fd, const char* path, struct stat* stat, int flag);
-long sys_fstatat64(int fd, const char* path, darling_stat64_t* stat, int flag);
+long sys_fstatat64(int fd, const char* path, struct stat64* stat, int flag);
 
 #endif // LINUX_FSTATAT_H

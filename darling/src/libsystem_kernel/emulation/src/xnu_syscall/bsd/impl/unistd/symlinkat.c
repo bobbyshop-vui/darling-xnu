@@ -16,7 +16,7 @@ long sys_symlinkat(const char* path, int fd, const char* link)
 	struct vchroot_expand_args vc;
 
 	vc.flags = 0;
-	vc.dfd = atfd(fd);
+	vc.dfd = get_perthread_wd();
 	
 	strcpy(vc.path, link);
 

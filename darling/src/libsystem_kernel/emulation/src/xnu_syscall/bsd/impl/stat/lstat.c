@@ -3,7 +3,6 @@
 #include <sys/errno.h>
 
 #include <darling/emulation/conversion/stat/common.h>
-#include <darling/emulation/xnu_syscall/bsd/helper/misc/bsdflags.h>
 #include <darling/emulation/common/base.h>
 #include <darling/emulation/conversion/errno.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
@@ -35,9 +34,9 @@ long sys_lstat(const char* path, struct stat* stat)
 		ret = LINUX_SYSCALL(__NR_lstat, vc.path, &lstat);
 	#else
 		#if defined(__NR_newfstatat)
-			ret = LINUX_SYSCALL(__NR_newfstatat, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
+			int status = LINUX_SYSCALL(__NR_newfstatat, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
 		#else
-			ret = LINUX_SYSCALL(__NR_fstatat64, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
+			int status = LINUX_SYSCALL(__NR_fstatat64, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
 		#endif
 	#endif
 
@@ -45,20 +44,15 @@ long sys_lstat(const char* path, struct stat* stat)
 		return errno_linux_to_bsd(ret);
 
 	stat_linux_to_bsd(&lstat, stat);
-	if (darling_bsdflags_applies(lstat.st_mode))
-		stat_set_flags(stat, darling_bsdflags_get_at(vc.dfd, vc.path, 1));
 
 	return 0;
 }
 
-long sys_lstat64(const char* path, darling_stat64_t* stat)
+long sys_lstat64(const char* path, struct stat64* stat)
 {
 	int ret;
 	struct linux_stat lstat;
 	struct vchroot_expand_args vc;
-
-	if (!path)
-		return -EFAULT;
 
 	vc.flags = 0;
 	vc.dfd = get_perthread_wd();
@@ -75,9 +69,9 @@ long sys_lstat64(const char* path, darling_stat64_t* stat)
 		ret = LINUX_SYSCALL(__NR_lstat, vc.path, &lstat);
 	#else
 		#if defined(__NR_newfstatat)
-			ret = LINUX_SYSCALL(__NR_newfstatat, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
+			int status = LINUX_SYSCALL(__NR_newfstatat, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
 		#else
-			ret = LINUX_SYSCALL(__NR_fstatat64, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
+			int status = LINUX_SYSCALL(__NR_fstatat64, LINUX_AT_FDCWD, vc.path, &lstat, LINUX_AT_SYMLINK_NOFOLLOW);
 		#endif
 	#endif
 
@@ -85,8 +79,6 @@ long sys_lstat64(const char* path, darling_stat64_t* stat)
 		return errno_linux_to_bsd(ret);
 
 	stat_linux_to_bsd64(&lstat, stat);
-	if (darling_bsdflags_applies(lstat.st_mode))
-		stat_set_flags64(stat, darling_bsdflags_get_at(vc.dfd, vc.path, 1));
 
 	return 0;
 }

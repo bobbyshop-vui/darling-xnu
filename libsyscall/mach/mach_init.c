@@ -145,8 +145,16 @@ _mach_fork_child(void)
 
 #ifdef DARLING
 int _mach_fork_parent(void) {
-	// fork() itself waits for the child to check in with darlingserver,
-	// and only if it created one (see sys_fork())
+	int result;
+
+retry:
+	result = dserver_rpc_fork_wait_for_child();
+	if (result < 0) {
+		if (result == -LINUX_EINTR) {
+			goto retry;
+		}
+		__builtin_unreachable();
+	}
 	return 0;
 };
 #endif

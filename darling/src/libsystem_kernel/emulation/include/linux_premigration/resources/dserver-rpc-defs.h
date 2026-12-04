@@ -11,7 +11,7 @@
 #include <darling/emulation/other/mach/lkm.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
 #include <darling/emulation/common/simple.h>
-#include <darling/emulation/conversion/signal/duct_signals.h>
+#include <darling/emulation/xnu_syscall/bsd/impl/signal/sigprocmask.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/unistd/close.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
 
@@ -85,12 +85,8 @@ static long int dserver_rpc_hooks_send_message(int socket, const dserver_rpc_hoo
 
 static long int dserver_rpc_hooks_receive_message(int socket, dserver_rpc_hooks_msghdr_t* out_message) {
 	long int ret = 0;
-	// recvmsg() shrinks msg_controllen to the size of the control data it received. after an S2C call, restore it
-	// for the next message, or a descriptor that comes with it (an S2C mmap after an S2C munmap) would be dropped.
-	__typeof__(out_message->msg_controllen) controllen = out_message->msg_controllen;
 
 retry:
-	out_message->msg_controllen = controllen;
 #ifdef __NR_socketcall
 	ret = LINUX_SYSCALL(__NR_socketcall, LINUX_SYS_RECVMSG, ((long[6]) { socket, out_message, 0 }));
 #else
@@ -284,19 +280,16 @@ __attribute__((format(printf, 1, 2)))
 void __dserver_rpc_hooks_printf(const char* format, ...);
 #define dserver_rpc_hooks_printf __dserver_rpc_hooks_printf
 
-// The mask is saved and restored in Linux form: a round trip through a BSD
-// sigset_t would drop the real-time signals (and Linux-only ones) that were
-// blocked before the call, unblocking them afterwards.
-#define dserver_rpc_hooks_atomic_save_t linux_sigset_t
+#define dserver_rpc_hooks_atomic_save_t sigset_t
 
 static void dserver_rpc_hooks_atomic_begin(dserver_rpc_hooks_atomic_save_t* atomic_save) {
 	// block standard unix signals (not real-time signals, though)
-	linux_sigset_t set = 0x7fffffff;
-	LINUX_SYSCALL(__NR_rt_sigprocmask, 0 /* LINUX_SIG_BLOCK */, &set, atomic_save, sizeof(linux_sigset_t));
+	sigset_t set = 0x7fffffff;
+	sys_sigprocmask(SIG_BLOCK, &set, atomic_save);
 };
 
 static void dserver_rpc_hooks_atomic_end(dserver_rpc_hooks_atomic_save_t* atomic_save) {
-	LINUX_SYSCALL(__NR_rt_sigprocmask, 2 /* LINUX_SIG_SETMASK */, atomic_save, NULL, sizeof(linux_sigset_t));
+	sys_sigprocmask(SIG_SETMASK, atomic_save, NULL);
 };
 
 #define dserver_rpc_hooks_get_interrupt_status() (-LINUX_EINTR)

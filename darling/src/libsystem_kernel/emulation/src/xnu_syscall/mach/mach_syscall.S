@@ -41,12 +41,9 @@ __darling_mach_syscall_exit:
 
 #elif defined(__i386__)
 
-// The arguments are copied after the stack space for them is reserved: the area below the stack
-// pointer is not ours, a signal frame can be built there at any instruction (a handler that
-// interrupted the copy would overwrite the arguments already stored).
 #define copy_arg(off) \
-	movl	8+56+off(%esp), %ecx ;\
-	movl	%ecx, off(%esp)
+	movl	8+off(%esp), %ecx ;\
+	movl	%ecx, -56+off(%esp)
 
 __darling_mach_syscall:
 	cmpl	$0, %eax
@@ -64,7 +61,6 @@ Lentry_hook:
 	movl	(%ecx,%eax,4), %eax
 	test	%eax, %eax
 	jz		.no_sys
-	subl	$56, %esp
 	// Copy arguments
 	copy_arg(0)
 	copy_arg(4)
@@ -81,6 +77,7 @@ Lentry_hook:
 	copy_arg(48)
 	copy_arg(52)
 
+	subl	$56, %esp
 	call	*%eax
 	addl	$56, %esp
 .std_ret:
@@ -108,48 +105,6 @@ __darling_mach_syscall_exit:
 
 
 .subsections_via_symbols
-
-#elif defined(__aarch64__)
-
-__darling_mach_syscall:
-	// Save fp/lr around the blr; otherwise ret returns to itself.
-	stp  x29, x30, [sp, #-16]!
-	mov  x29, sp
-	cmp  x16, #0
-	b.ge Lpositive
-	neg  x16, x16
-Lpositive:
-Lentry_hook:
-	// NOP sled for xtrace hook
-	nop
-	nop
-	nop
-	nop
-	adrp x9, ___mach_syscall_table@GOTPAGE
-	ldr  x9, [x9, ___mach_syscall_table@GOTPAGEOFF]
-	ldr  x9, [x9, x16, lsl #3]    // table[trap_nr * 8]
-	cbz  x9, .no_sys
-	blr  x9                        // call handler, args already in x0-x7
-.std_ret:
-Lexit_hook:
-	nop
-	nop
-	nop
-	nop
-	ldp  x29, x30, [sp], #16
-	ret
-.no_sys:
-	mov  x0, x16
-	bl   ___unknown_mach_syscall
-	b    .std_ret
-
-.section        __DATA,__data
-.globl __darling_mach_syscall_entry
-.globl __darling_mach_syscall_exit
-__darling_mach_syscall_entry:
-	.quad Lentry_hook
-__darling_mach_syscall_exit:
-	.quad Lexit_hook
 
 #else
 #	error Missing assembly
