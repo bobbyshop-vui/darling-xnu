@@ -14,6 +14,12 @@ int _dserver_rpc_kqchan_proc_open_4libkqueue(int32_t pid, uint32_t flags, int* o
 VISIBLE
 int _dup_4libkqueue(int fd);
 
+// x86Sim: darling_internal_fd() (common/internal_fd.h) for libkqueue's descriptors. libkqueue's objects are also
+// linked into libkqueue_sim.dylib, which a foreign libSystem's (the iOS simulator's) processes load and which reaches
+// libsystem_kernel only through its exports.
+VISIBLE
+int _internal_fd_4libkqueue(int fd);
+
 // Counts each delivery of the BSD signal on the eventfd, whichever thread
 // takes the signal and whatever its disposition. Returns 0 or a negative errno.
 VISIBLE

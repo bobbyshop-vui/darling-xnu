@@ -9,6 +9,7 @@
 #include <darling/emulation/linux_premigration/signal/sigexc.h>
 
 #include <darlingserver/rpc.h>
+#include <darling/emulation/common/internal_fd.h>
 
 #define LINUX_IPPROTO_TCP 6
 #define LINUX_TCP_INFO 11
@@ -36,6 +37,10 @@ int _dup_4libkqueue(int fd) {
 		ret = errno_linux_to_bsd(ret);
 
 	return ret;
+};
+
+int _internal_fd_4libkqueue(int fd) {
+	return darling_internal_fd(fd);
 };
 
 int _signal_watch_4libkqueue(int signum, int eventfd) {
